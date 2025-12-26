@@ -12,7 +12,8 @@ NOISY_METHODS = {
     'get_views', 'load_views', 'load_menus', 'onchange',
     'check_access_rights', 'systray_get_activities', 'message_fetch',
     'render_dashboard_element', 'init_messaging', 'manifest.webmanifest', 
-    'get_session_info', 'web', 'has_group'
+    'get_session_info', 'web', 'has_group', 'load', 'load_message_failures',
+    'service-worker.js', 'websocket_worker_bundle'
 }
 
 class IrHttp(models.AbstractModel):
@@ -54,8 +55,12 @@ class IrHttp(models.AbstractModel):
                 '/static/' in path or 
                 '/web/image' in path or 
                 '/web/content' in path or 
+                '/web/assets' in path or 
+                '/web/bundle' in path or 
                 '/webclient' in path or 
-                '/onboarding' in path):
+                '/onboarding' in path or 
+                '/mail/thread' in path or 
+                '/call_kw' in path):
                 is_noisy = True
 
             # Get IP and User
@@ -71,7 +76,8 @@ class IrHttp(models.AbstractModel):
 
             # --- 2. LOG REQUEST ---
             if is_noisy:
-                _logger.info(f"🔵 === STRIP REQ [{req_id}] === IP:{ip_addr} | {user_str} | Path:{path} | Method:{rpc_method}")
+                pass
+                # _logger.info(f"🔵 === STRIP REQ [{req_id}] === IP:{ip_addr} | {user_str} | Path:{path} | Method:{rpc_method}")
             else:
                 log_payload = {
                     "ip": ip_addr, "user": user_str, "url": request.httprequest.url,
@@ -88,7 +94,8 @@ class IrHttp(models.AbstractModel):
         # --- 4. LOG RESPONSE ---
         try:
             if is_noisy:
-                _logger.info(f"🟢 === STRIP RESP [{req_id}] === Response sent (Hidden)")
+                pass
+                # _logger.info(f"🟢 === STRIP RESP [{req_id}] === Response sent (Hidden)")
             else:
                 resp_body = "N/A"
                 
