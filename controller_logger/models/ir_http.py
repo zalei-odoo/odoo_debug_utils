@@ -1,48 +1,61 @@
-import logging, json
+import logging
+import json
+import uuid
 from odoo import models
 from odoo.http import request
 
-_logger = logging.getLogger(__name__)
+_logger = logging.getLogger("CONTROLLER LOG")
 
 class IrHttp(models.AbstractModel):
     _inherit = 'ir.http'
 
     @classmethod
     def _dispatch(cls, endpoint):
+        req_id = str(uuid.uuid4())[:8]
+        # 1. LOG Request
         try:
-            req = request.httprequest
-            raw = req.get_data() # Cached safe access to raw body
-
-            # Parse body for logging (JSON or raw string fallback)
-            try:
-                body_log = json.loads(raw)
-            except:
-                body_log = str(raw)[:1000]
-
-            # Generate cURL command for Postman import
-            headers = "".join([f" -H '{k}: {v}'" for k, v in req.headers.items()])
-            # Escape single quotes for bash compatibility
-            body_arg = ""
-            if raw:
-                safe_body = raw.decode('utf-8', 'replace').replace("'", "'\\''")
-                body_arg = f" -d '{safe_body}'"
+            params = {}
+            if hasattr(request, 'params'):
+                params = request.params
+            elif hasattr(request, 'dispatcher') and hasattr(request.dispatcher, 'jsonrequest'):
+                params = request.dispatcher.jsonrequest
+            elif hasattr(request, 'jsonrequest'):
+                params = request.jsonrequest
             
-            curl_cmd = f"curl -X {req.method} '{req.url}'{headers}{body_arg}"
-
-            log_data = {
-                "method": req.method,
-                "url": req.url,
-                "type": req.headers.get('Content-Type'),
-                "body": body_log,
-                "params": getattr(request, 'params', {}), # Odoo 17+ parsed params
-            }
-
-            _logger.info(
-                "\n=== INCOMING REQUEST ===\n%s\n--- CURL ---\n%s\n", 
-                json.dumps(log_data, indent=4, default=str), 
-                curl_cmd
-            )
+            _logger.info("\n🔵 === CONTROLLER REQUEST [%s] ===\n%s", req_id, json.dumps({
+                "url": request.httprequest.url,
+                "method": request.httprequest.method,
+                "params": params
+            }, indent=4, default=str))
         except Exception as e:
-            _logger.error(f"Request logging failed: {e}")
+            _logger.error(f"Req Log Error: {e}")
 
-        return super()._dispatch(endpoint)
+        # 2. EXEC
+        response = super()._dispatch(endpoint)
+
+        # 3. LOG Response
+        try:
+            resp_body = "N/A"
+
+            if isinstance(response, (dict, list)):
+                resp_body = response
+            elif hasattr(response, 'data'):
+                if hasattr(response, 'is_qweb') and response.is_qweb:
+                    resp_body = "<HTML Page>"
+                elif response.data:
+                    try:
+                        resp_body = json.loads(response.data)
+                    except:
+                        resp_body = response.data.decode('utf-8')[:500] + "..."
+            else:
+                resp_body = str(response)
+
+            _logger.info("\n🟢 === CONTROLLER RESPONSE [%s] ===\n%s\n", req_id, json.dumps({
+                "request_id": req_id,
+                "body": resp_body
+            }, indent=4, default=str))
+
+        except Exception as e:
+            _logger.error(f"Resp Log Error: {e}")
+
+        return response
