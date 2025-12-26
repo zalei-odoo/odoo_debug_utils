@@ -1,0 +1,2 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_admin_wizard_exec,admin_wizard_exec,model_wizard_exec,group_wizard_execute,1,1,1,0

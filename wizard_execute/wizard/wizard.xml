@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record model="ir.ui.view" id="wizard_exec_form">
+        <field name="name">wizard_exec_form</field>
+        <field name="model">wizard.exec</field>
+        <field name="arch" type="xml">
+            <form>
+                <div style='text-align:center'><b>Command to Execute:</b></div>
+                <field name="command_text"/>
+                <footer>
+                    <button name="exec_command" type="object" string="Execute" class="oe_highlight"/>
+                        or
+                    <button special="cancel" string="Cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_wizard_exec" model="ir.actions.act_window">
+        <field name="name">Command Executing</field>
+        <field name="res_model">wizard.exec</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="wizard_exec_form"/>
+        <field name="target">new</field>
+    </record>
+
+    <!-- Setting - Technical - Automation -->
+    <menuitem id="admin_wizard_exec_menu"
+        name="Execute Command"
+        action="action_wizard_exec"
+        parent="base.menu_automation"
+        sequence="100"/>
+</odoo>
