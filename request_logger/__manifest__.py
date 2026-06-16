@@ -9,6 +9,9 @@
     'author': 'Zalei',
     'website': 'https://github.com/zalei-odoo',
     'license': 'LGPL-3',
+    'external_dependencies': {
+        'python': ['requests'],
+    },
     'depends': [
         'base',
     ],
