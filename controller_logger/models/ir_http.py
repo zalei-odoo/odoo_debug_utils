@@ -1,6 +1,8 @@
-import logging
 import json
+import logging
+import re
 import uuid
+
 from odoo import models
 from odoo.http import request
 
@@ -15,6 +17,36 @@ NOISY_METHODS = {
     'get_session_info', 'web', 'has_group', 'load', 'load_message_failures',
     'service-worker.js', 'websocket_worker_bundle'
 }
+
+# Long base64 runs (thumbnails, attachments, PDFs) inside params/JSON bodies
+BASE64_RE = re.compile(r'[A-Za-z0-9+/\\]{512,}={0,2}')
+TEXT_CTYPE_MARKERS = ('text/', 'json', 'xml', 'javascript', 'x-www-form-urlencoded')
+MAX_LOG_CHARS = 10000
+
+
+def _is_binary_ctype(ctype):
+    ctype = (ctype or '').lower()
+    return bool(ctype) and not any(marker in ctype for marker in TEXT_CTYPE_MARKERS)
+
+
+def _json_default(value):
+    """json.dumps fallback: never dump raw file content."""
+    if isinstance(value, (bytes, bytearray)):
+        return f"<BINARY {len(value)} bytes>"
+    if hasattr(value, 'filename') and hasattr(value, 'mimetype'):
+        # werkzeug FileStorage from multipart uploads
+        return f"<FILE {value.filename} ({value.mimetype})>"
+    return str(value)
+
+
+def _dump(payload):
+    """Serialize payload for the log with base64 blobs collapsed and size capped."""
+    text = json.dumps(payload, indent=4, default=_json_default)
+    text = BASE64_RE.sub(lambda m: f"<BASE64 {len(m.group())} chars>", text)
+    if len(text) > MAX_LOG_CHARS:
+        text = text[:MAX_LOG_CHARS] + f" ... <{len(text) - MAX_LOG_CHARS} more chars>"
+    return text
+
 
 class IrHttp(models.AbstractModel):
     _inherit = 'ir.http'
@@ -83,7 +115,7 @@ class IrHttp(models.AbstractModel):
                     "ip": ip_addr, "user": user_str, "url": request.httprequest.url,
                     "model": rpc_model, "method": rpc_method, "params": params
                 }
-                _logger.info("\n🔵 === FULL REQ [%s] ===\n%s", req_id, json.dumps(log_payload, indent=4, default=str))
+                _logger.info("\n🔵 === FULL REQ [%s] ===\n%s", req_id, _dump(log_payload))
 
         except Exception as e:
             _logger.error(f"Req Log Error: {e}")
@@ -100,33 +132,38 @@ class IrHttp(models.AbstractModel):
                 resp_body = "N/A"
                 
                 # Check for streaming/passthrough (FIX for "implicit sequence conversion" error)
-                if getattr(response, 'direct_passthrough', False):
-                     resp_body = "<BINARY STREAM / PASSTHROUGH>"
+                if getattr(response, 'direct_passthrough', False) or getattr(response, 'is_streamed', False):
+                    resp_body = "<BINARY STREAM / PASSTHROUGH>"
                 elif isinstance(response, (dict, list)):
                     resp_body = response
                 elif hasattr(response, 'data'):
-                    # Check Content-Type for images/pdf
+                    # Check Content-Type / Content-Disposition for files
                     ctype = response.headers.get('Content-Type', '')
-                    if 'image' in ctype or 'pdf' in ctype:
-                         resp_body = f"<BINARY FILE: {ctype}>"
+                    disposition = response.headers.get('Content-Disposition', '')
+                    if _is_binary_ctype(ctype) or 'attachment' in disposition:
+                        resp_body = f"<BINARY FILE: {ctype}, {response.content_length} bytes>"
                     elif hasattr(response, 'is_qweb') and response.is_qweb:
                         resp_body = "<HTML RENDER>"
                     elif response.data:
+                        # Try decode JSON or Text, untyped binary has no valid utf-8 or contains NUL
+                        data = response.data
                         try:
-                            # Try decode JSON or Text
-                            decoded = response.data.decode('utf-8')
+                            decoded = data.decode('utf-8')
+                        except UnicodeDecodeError:
+                            decoded = None
+                        if decoded is None or '\x00' in decoded:
+                            resp_body = f"<BINARY DATA: {len(data)} bytes>"
+                        else:
                             try:
                                 resp_body = json.loads(decoded)
-                            except:
+                            except ValueError:
                                 resp_body = decoded[:1000] + "..." if len(decoded) > 1000 else decoded
-                        except:
-                            resp_body = "<BINARY DATA>"
                 else:
                     resp_body = str(response)
 
-                _logger.info("\n🟢 === FULL RESP [%s] ===\n%s\n", req_id, json.dumps({
+                _logger.info("\n🟢 === FULL RESP [%s] ===\n%s\n", req_id, _dump({
                     "request_id": req_id, "body": resp_body
-                }, indent=4, default=str))
+                }))
 
         except Exception as e:
             _logger.error(f"Resp Log Error: {e}")
