@@ -1,13 +1,28 @@
-import logging
 import json
+import logging
+import re
+
 from sgqlc.endpoint.requests import RequestsEndpoint
 
 _logger = logging.getLogger('http.dump')
 
+# Long base64 runs (file uploads in variables, binary fields in responses)
+BASE64_RE = re.compile(r'[A-Za-z0-9+/\\]{512,}={0,2}')
+
+
+def _json_default(value):
+    if isinstance(value, (bytes, bytearray)):
+        return f'<BINARY {len(value)} bytes>'
+    return str(value)
+
+
 def _trunc(content, limit=10000):
-    if not content or len(content) <= limit:
+    if not content:
         return content
-    return (content[:limit] + ' ...') if isinstance(content, str) else (content[:limit] + b' ...')
+    content = BASE64_RE.sub(lambda m: f'<BASE64 {len(m.group())} chars>', content)
+    if len(content) <= limit:
+        return content
+    return content[:limit] + f' ... <{len(content) - limit} more chars>'
 
 def _format_graphql_query(query_str):
     formatted = []
@@ -34,13 +49,13 @@ if not getattr(RequestsEndpoint, '_orig_call', None):
             self.url,
             operation_name,
             json.dumps(extra_headers or {}),
-            json.dumps(variables or {}, indent=2),
+            _trunc(json.dumps(variables or {}, indent=2, default=_json_default)),
             _trunc(formatted_query)
         )
         resp = self._orig_call(query, variables, operation_name, extra_headers, timeout)
         _logger.info(
             "\n=== GRAPHQL RESPONSE ===\nBody: %s\n========================",
-            _trunc(json.dumps(resp, indent=2))
+            _trunc(json.dumps(resp, indent=2, default=_json_default))
         )
         return resp
 
